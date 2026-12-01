@@ -1,0 +1,264 @@
+<HTML>
+<HEAD>
+<LINK REL=STYLESHEET TYPE="TEXT/CSS" HREF="basic_style.css"/>
+<LINK REL=STYLESHEET TYPE="TEXT/CSS" HREF="font_style.css"/>
+<LINK REL=STYLESHEET TYPE="TEXT/CSS" HREF="picture.css"/>
+<SCRIPT language="JavaScript1.2" src="status.js"></SCRIPT>
+<SCRIPT language="JavaScript1.2" src="top.js"></SCRIPT>
+<SCRIPT language="JavaScript">
+CharacterEncoding();
+function tr(en, pt){ return (getLang() === 'pt') ? pt : en; }
+function getCfg(){
+  var ipEl = document.getElementById("winIp");
+  var protoEl = document.getElementById("winProto");
+  var ip = (ipEl && ipEl.value) ? ipEl.value.replace(/^\s+|\s+$/g, "") : "<!--# echo var="CurIP"-->";
+  var proto = protoEl ? protoEl.value : "RAW";
+  return { ip: ip, proto: proto };
+}
+function saveBlob(filename, content){
+  var b = new Blob([content], { type: "text/plain;charset=utf-8" });
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(b);
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(function(){ URL.revokeObjectURL(a.href); document.body.removeChild(a); }, 500);
+}
+function buildPsScript(winVer){
+  var cfg = getCfg();
+  var ip = cfg.ip;
+  var proto = cfg.proto;
+  var pt = (getLang() === 'pt');
+  var portName = "TP_PS110U_" + ip;
+  var portCmd = (proto === "LPR")
+    ? 'Add-PrinterPort -Name $portName -LprHostAddress $ip -LprQueueName "lp1" -LprByteCounting'
+    : 'Add-PrinterPort -Name $portName -PrinterHostAddress $ip -PortNumber 9100';
+  var guestCmd = (winVer === "11")
+    ? 'Set-SmbClientConfiguration -EnableInsecureGuestLogons $true -Force'
+    : 'Set-SmbClientConfiguration -EnableInsecureGuestLogons $true -Force -ErrorAction SilentlyContinue';
+  var msgAdmin = pt ? 'Abra o PowerShell como Administrador e execute novamente.' : 'Run PowerShell as Administrator and try again.';
+  var msgHdr   = pt ? ('=== Configurando Windows ' + winVer + ' para Print Server ' + ip + ' ===') : ('=== Configuring Windows ' + winVer + ' for Print Server ' + ip + ' ===');
+  var msgNew   = pt ? ('Porta TCP/IP criada: ' + portName + ' (' + proto + ')') : ('TCP/IP port created: ' + portName + ' (' + proto + ')');
+  var msgEx    = pt ? ('Porta TCP/IP ja existente: ' + portName) : ('TCP/IP port already exists: ' + portName);
+  var msgReb   = pt ? 'ATENCAO: Reinicie o Windows para concluir o cliente SMBv1.' : 'NOTICE: Reboot Windows to finish enabling SMBv1 client.';
+  var msgDone  = pt ? ('Concluido! Adicione a impressora na porta ' + portName + ' e desmarque suporte bidirecional.') : ('Done! Add the printer using port ' + portName + ' and uncheck bidirectional support.');
+  return [
+    '# TL-PS110U v2 setup script (Windows ' + winVer + ')',
+    '# Run in elevated PowerShell (Administrator)',
+    '$ErrorActionPreference = "Stop"',
+    '$id = [Security.Principal.WindowsIdentity]::GetCurrent()',
+    'if (-not (New-Object Security.Principal.WindowsPrincipal($id)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {',
+    '  Write-Error "' + msgAdmin + '"',
+    '  exit 1',
+    '}',
+    '$ip = "' + ip + '"',
+    '$portName = "' + portName + '"',
+    'Write-Host "' + msgHdr + '" -ForegroundColor Cyan',
+    '$restart = $false',
+    '$smb = Get-WindowsOptionalFeature -Online -FeatureName "SMB1Protocol-Client"',
+    'if ($smb.State -ne "Enabled") {',
+    '  $r = Enable-WindowsOptionalFeature -Online -FeatureName "SMB1Protocol-Client" -All -NoRestart',
+    '  if ($r.RestartNeeded) { $restart = $true }',
+    '}',
+    'sc.exe config lanmanworkstation depend= bowser/mrxsmb10/mrxsmb20/nsi | Out-Null',
+    'sc.exe config mrxsmb10 start= auto | Out-Null',
+    guestCmd,
+    'Get-NetFirewallRule -Name "*FPS-*" -ErrorAction SilentlyContinue | Where-Object { $_.Profile -match "Private" -or $_.Profile -eq "Any" } | Enable-NetFirewallRule -ErrorAction SilentlyContinue',
+    'if (-not (Get-PrinterPort -Name $portName -ErrorAction SilentlyContinue)) {',
+    '  ' + portCmd,
+    '  Write-Host "' + msgNew + '" -ForegroundColor Green',
+    '} else {',
+    '  Write-Host "' + msgEx + '" -ForegroundColor Yellow',
+    '}',
+    'if ($restart) { Write-Host "' + msgReb + '" -ForegroundColor Yellow }',
+    'Write-Host "' + msgDone + '" -ForegroundColor Green'
+  ].join("\r\n") + "\r\n";
+}
+function buildWin7Bat(){
+  var cfg = getCfg();
+  var ip = cfg.ip;
+  var proto = cfg.proto;
+  var pt = (getLang() === 'pt');
+  var portName = "TP_PS110U_" + ip;
+  var portArgs = (proto === "LPR") ? '-t lpr -q lp1 -2e' : '-t raw -n 9100';
+  var msgAdmin = pt ? 'ERRO: Execute este arquivo como Administrador.' : 'ERROR: Run this file as Administrator.';
+  var msgDone  = pt ? ('Concluido! Adicione a impressora na porta ' + portName + ' e desmarque suporte bidirecional.') : ('Done! Add the printer on port ' + portName + ' and uncheck bidirectional support.');
+  return [
+    '@echo off',
+    ':: TL-PS110U v2 setup script (Windows 7)',
+    'net session >nul 2>&1',
+    'if %errorlevel% neq 0 (',
+    '  echo ' + msgAdmin,
+    '  pause',
+    '  exit /b 1',
+    ')',
+    'set PS_IP=' + ip,
+    'set PORT_NAME=' + portName,
+    'echo === TL-PS110U v2 Windows 7 Setup (%PS_IP%) ===',
+    'sc config LanmanWorkstation start= auto >nul',
+    'net start LanmanWorkstation >nul 2>&1',
+    'sc config Spooler start= auto >nul',
+    'net start Spooler >nul 2>&1',
+    'netsh advfirewall firewall set rule group="Compartilhamento de Arquivo e Impressora" new enable=Yes >nul 2>&1',
+    'netsh advfirewall firewall set rule group="File and Printer Sharing" new enable=Yes >nul 2>&1',
+    'set PRNPORT=%WINDIR%\\System32\\Printing_Admin_Scripts\\en-US\\prnport.vbs',
+    'if not exist "%PRNPORT%" set PRNPORT=%WINDIR%\\System32\\Printing_Admin_Scripts\\pt-BR\\prnport.vbs',
+    'if exist "%PRNPORT%" (',
+    '  cscript //nologo "%PRNPORT%" -a -r %PORT_NAME% -h %PS_IP% ' + portArgs,
+    '  echo Port: %PORT_NAME%',
+    ') else (',
+    '  echo Create Standard TCP/IP Port manually for %PS_IP%.',
+    ')',
+    'echo ' + msgDone,
+    'pause'
+  ].join("\r\n") + "\r\n";
+}
+function dlScript(ver){
+  var ip = getCfg().ip.replace(/[^0-9.]/g, "") || "192.168.0.10";
+  var prefix = (getLang() === 'pt') ? "Configurar_Win" : "Setup_Win";
+  if (ver === "7") saveBlob(prefix + "7_" + ip + ".bat", buildWin7Bat());
+  else saveBlob(prefix + ver + "_" + ip + ".ps1", buildPsScript(ver));
+}
+</SCRIPT>
+</HEAD>
+<CENTER>
+<BODY TOPMARGIN=0 MARGINWIDTH=0 MARGINHEIGHT=0>
+<BR>
+<SCRIPT language="JavaScript">ShowTopBlock();</script>
+<!-- Button Tab start -->
+<TABLE CELLPADDING=0 CELLSPACING=0 BORDER=0 WIDTH=580>
+<TR>
+<TD WIDTH=12 HEIGHT=24 ROWSPAN=3></TD>
+<TD ROWSPAN=3 CLASS=BuLeftBlack3x24></TD>
+<TD CLASS=BuLineBlack63x3></TD>
+<TD ROWSPAN=3 CLASS=BuRightBlack3x24></TD>
+<TD ROWSPAN=3 WIDTH="17" HEIGHT=24></TD>
+<TD ROWSPAN=3 CLASS=BuLeftBlack3x24></TD>
+<TD CLASS=BuLineBlack63x3></TD>
+<TD ROWSPAN=3 CLASS=BuRightBlack3x24></TD>
+<TD ROWSPAN=3 WIDTH=18 HEIGHT=24></TD>
+<TD ROWSPAN=3 CLASS=BuLeftBlack3x24></TD>
+<TD CLASS=BuLineBlack63x3></TD>
+<TD ROWSPAN=3 CLASS=BuRightBlack3x24></TD>
+<TD ROWSPAN=3 WIDTH=18 HEIGHT=24></TD>
+<TD ROWSPAN=3 CLASS=BuLeftBlack3x24></TD>
+<TD CLASS=BuLineBlack63x3></TD>
+<TD ROWSPAN=3 CLASS=BuRightBlack3x24></TD>
+<TD ROWSPAN=3 WIDTH=20 HEIGHT=24></TD>
+<TD ROWSPAN=3 WIDTH=3 HEIGHT=24></TD>
+<TD WIDTH=93 HEIGHT=3></TD>
+<TD ROWSPAN=3 WIDTH=3 HEIGHT=24></TD>
+<TD ROWSPAN=3 WIDTH=16 HEIGHT=24></TD>
+<TD ROWSPAN=3 WIDTH=3 HEIGHT=24></TD>
+<TD ROWSPAN=3 WIDTH=3 HEIGHT=24></TD>
+<TD ROWSPAN=3 WIDTH=52 HEIGHT=24></TD>
+</TR>
+<TR ALIGN=center>
+<TD CLASS=BuBlack93x18><A HREF="SYSTEM.HTM" CLASS=ActiveLinkG target=_top><Script Language="JavaScript">showtab(tabindex++);</script></a></TD>
+<TD CLASS=BuBlack93x18><A HREF="CSYSTEM.HTM" CLASS=ActiveLinkG target=_top><Script Language="JavaScript">showtab(tabindex++);</script></a></TD>
+<TD CLASS=BuBlack93x18><A HREF="DEFAULT.HTM" CLASS=ActiveLinkG target=_top><Script Language="JavaScript">showtab(tabindex++);</script></a></TD>
+<TD CLASS=BuBlack93x18><A HREF="RESET.HTM" CLASS=ActiveLinkG target=_top><Script Language="JavaScript">showtab(tabindex++);</script></a></TD>
+<TD CLASS=Bugray93x18><A HREF="WINCFG.HTM" CLASS=ActiveLinkB target=_top><Script Language="JavaScript">ShowWinTab();</script></a></TD>
+<TD WIDTH=93 HEIGHT=18></TD>
+</TR>
+<TR>
+<TD CLASS=BuLineBlack63x3></TD>
+<TD CLASS=BuLineBlack63x3></TD>
+<TD CLASS=BuLineBlack63x3></TD>
+<TD CLASS=BuLineBlack63x3></TD>
+<TD WIDTH=93 HEIGHT=3></TD>
+<TD WIDTH=93 HEIGHT=3></TD>
+</TR>
+</TABLE>
+<P>
+</TABLE>
+<!-- Button END -->
+<TABLE CELLPADDING=0 CELLSPACING=0 BORDER=0>
+<SCRIPT language="JavaScript">Showblank();</script>
+<TR>
+<TD ROWSPAN=3 COLSPAN=3 class=FrameULeft11x27></TD>
+<TD class=BGLine><IMG SRC="IMAGES/blank.gif" WIDTH=540 HEIGHT=2></TD>
+<TD ROWSPAN=3 COLSPAN=3 class=FrameURight11x27></TD>
+</TR>
+<TR><TD WIDTH=560 HEIGHT=22 class=mu2color>
+<TABLE WIDTH=560 BORDER=0 CELLSPACING=0 CELLPADDING=0>
+<TR align=center>
+<TD CLASS=BGLink><A HREF="WINCFG.HTM" CLASS=ActiveLinkSB><Script Language="JavaScript">document.write(tr("Windows Setup","Configurar no Windows"));</script></a></TD>
+<TD><A HREF="CTCPIP.HTM" CLASS=ActiveLinkSB><Script Language="JavaScript">document.write(tr("IP Settings (TCP/IP)","Configurar IP (TCP/IP)"));</script></a></TD>
+<TD><A HREF="PRINTER.HTM" CLASS=ActiveLinkSB><Script Language="JavaScript">document.write(tr("Printer Status","Status da Impressora"));</script></a></TD>
+<TD><A HREF="SYSTEM.HTM" CLASS=ActiveLinkSB><Script Language="JavaScript">document.write(tr("System Summary","Resumo do Sistema"));</script></a></TD>
+</TR>
+</TABLE>
+</TD>
+</TR>
+<TR><TD CLASS=FrameUlinegray560x3></TD></TR>
+<TR><TD CLASS=BGLine><IMG SRC="IMAGES/blank.gif" WIDTH=2 HEIGHT=315></TD>
+<TD COLSPAN=5 bgcolor="#E2E2E2" valign="top" align=center>
+<!--Contents Start-->
+<SCRIPT language="JavaScript">
+var curIp = "<!--# echo var="CurIP"-->";
+var fnPrefix = (getLang() === 'pt') ? 'Configurar_Win11_' : 'Setup_Win11_';
+document.write(
+'<TABLE CELLSPACING=0 CELLPADDING=1 BORDER=0 WIDTH=560><TR><TD ALIGN=MIDDLE><BR>' +
+tr('Configure Windows PCs on your LAN to connect to this print server and download ready-to-run setup scripts with the current IP.',
+   'Configure os computadores Windows da rede para conectar ao servidor de impress&atilde;o e baixar os scripts prontos com o IP atual.') +
+'<BR><BR></TD></TR></TABLE>' +
+
+'<TABLE CELLSPACING=0 CELLPADDING=1 BORDER=0 BGCOLOR=#505050 WIDTH=560><TR><TD>' +
+'<TABLE CELLSPACING=0 CELLPADDING=1 BORDER=0 BGCOLOR=#F1F1F1 WIDTH=100%><TR><TD>' +
+tr('Current Print Server Network Info','Dados atuais deste Print Server') +
+'</TD></TR></TABLE>' +
+'<TABLE CELLSPACING=1 CELLPADDING=1 BORDER=0 BGCOLOR=#FFFFFF WIDTH=100%>' +
+'<TR><TD WIDTH=35%>' + tr('Current IP Address:','IP atual do Print Server:') + '</TD><TD><B>' + curIp + '</B></TD></TR>' +
+'<TR><TD>' + tr('Subnet / Gateway:','M&aacute;scara / Gateway:') + '</TD><TD><!--# echo var="CurSubNet"--> / <!--# echo var="CurGateway"--></TD></TR>' +
+'<TR><TD>' + tr('Hostname / SMB Share:','Nome / Compartilhamento SMB:') + '</TD><TD><!--# echo var="BoxName"--> (\\\\' + curIp + '\\<!--# echo var="SMBPrint1"-->)</TD></TR>' +
+'<TR><TD>' + tr('Print Ports:','Portas de impress&atilde;o:') + '</TD><TD>RAW TCP <B>9100</B> (' + tr('recommended','recomendado') + ') / LPR <B>515</B> (' + tr('queue','fila') + ' <B>lp1</B>)</TD></TR>' +
+'</TABLE></TD></TR></TABLE>' +
+
+'<div class="win-card" style="width:740px;max-width:96vw;">' +
+'<h3>' + tr('1. Download Windows Setup Script','1. Baixar script de configura&ccedil;&atilde;o autom&aacute;tica do Windows') + '</h3>' +
+'<p style="margin:0 0 8px;">' + tr('Generated scripts embed the IP below, enable SMBv1 client + firewall rules (Win 10/11), and create the Standard TCP/IP Port.',
+   'Os scripts abaixo j&aacute; saem configurados com o IP exibido, ativam cliente SMBv1 + firewall (Win 10/11) e criam a porta TCP/IP padr&atilde;o.') + '</p>' +
+'<div class="win-grid">' +
+'<label>' + tr('Target IP:','IP no script:') + ' <input type="text" id="winIp" size="16" value="' + curIp + '"></label>' +
+'<label>' + tr('Protocol:','Protocolo:') + ' <select id="winProto"><option value="RAW">RAW (Port 9100 - ' + tr('Recommended','Recomendado') + ')</option><option value="LPR">LPR (Port 515 / Queue lp1)</option></select></label>' +
+'</div>' +
+'<div class="win-btn-row">' +
+'<input type="button" value="' + tr('Download Windows 11 Script (.ps1)','Baixar Script Windows 11 (.ps1)') + '" onclick="dlScript(\'11\')">' +
+'<input type="button" value="' + tr('Download Windows 10 Script (.ps1)','Baixar Script Windows 10 (.ps1)') + '" onclick="dlScript(\'10\')" class="win-btn-sec">' +
+'<input type="button" value="' + tr('Download Windows 7 Script (.bat)','Baixar Script Windows 7 (.bat)') + '" onclick="dlScript(\'7\')" class="win-btn-sec">' +
+'</div>' +
+'<div class="win-code">' +
+tr('Windows 10/11: open PowerShell as Administrator in Downloads and run:<br>Set-ExecutionPolicy -Scope Process Bypass; .\\' + fnPrefix + curIp + '.ps1<br>Windows 7: right-click the .bat file and choose "Run as Administrator".',
+   'Windows 10/11: abra o PowerShell como Administrador em Downloads e execute:<br>Set-ExecutionPolicy -Scope Process Bypass; .\\' + fnPrefix + curIp + '.ps1<br>Windows 7: clique com o bot&atilde;o direito no .bat e escolha "Executar como Administrador".') +
+'</div></div>' +
+
+'<div class="win-card" style="width:740px;max-width:96vw;">' +
+'<h3>' + tr('2. Printer Setup Guide (HP LaserJet P1102w and standard USB printers)','2. Passo a passo para instalar a impressora (HP LaserJet P1102w e outras)') + '</h3>' +
+'<ol style="margin:6px 0 0 18px;padding:0;line-height:1.65;">' +
+'<li>' + tr('<b>HP LaserJet P1102w (one-time step):</b> connect the printer directly via USB to a Windows PC and disable <b>HP Smart Install</b> using HP\'s official <i>SIUtility.exe / SIUtility64.exe</i> (otherwise it enumerates as a virtual CD-ROM instead of a USB printer). Disable printer Wi-Fi if using wired Ethernet via TL-PS110U.',
+            '<b>HP LaserJet P1102w (somente 1a vez):</b> conecte a impressora direto na USB de um PC Windows e desative o <b>HP Smart Install</b> usando o utilit&aacute;rio oficial <i>SIUtility.exe / SIUtility64.exe</i> da HP (sen&atilde;o ela aparece como CD-ROM virtual). Desative o Wi-Fi dela se usar via cabo no TL-PS110U.') + '</li>' +
+'<li>' + tr('<b>Prepare Windows:</b> download and run as Administrator the script above matching your Windows version (7, 10, or 11).',
+            '<b>Preparar o Windows:</b> baixe e execute como Administrador o script acima correspondente ao Windows (7, 10 ou 11).') + '</li>' +
+'<li>' + tr('<b>Add printer in Windows:</b> go to <i>Printers &amp; scanners &rarr; Add device &rarr; The printer that I want isn\'t listed &rarr; Add a local printer or network printer with manual settings</i>.',
+            '<b>Adicionar impressora no Windows:</b> v&aacute; em <i>Impressoras e scanners &rarr; Adicionar dispositivo &rarr; A impressora que eu quero n&atilde;o est&aacute; na lista &rarr; Adicionar impressora local ou de rede com configura&ccedil;&otilde;es manuais</i>.') + '</li>' +
+'<li>' + tr('<b>Select port:</b> choose existing port <B>TP_PS110U_' + curIp + '</B> created by the script (or create a <i>Standard TCP/IP Port</i> for <B>' + curIp + '</B>, Custom &rarr; RAW port 9100, or LPR queue <b>lp1</b> with LPR Byte Counting enabled).',
+            '<b>Selecionar porta:</b> escolha a porta <B>TP_PS110U_' + curIp + '</B> criada pelo script (ou crie uma <i>Standard TCP/IP Port</i> para <B>' + curIp + '</B>, Personalizado &rarr; RAW porta 9100, ou LPR fila <b>lp1</b> com Contagem de bytes LPR ativada).') + '</li>' +
+'<li>' + tr('<b>Driver &amp; final tweak:</b> select the <b>HP LaserJet P1102 / P1102w</b> driver. Afterward, open <i>Printer properties &rarr; Ports</i> and <b>uncheck</b> "Enable bidirectional support".',
+            '<b>Driver e ajuste final:</b> selecione o driver da <b>HP LaserJet P1102 / P1102w</b>. Depois abra <i>Propriedades da impressora &rarr; Portas</i> e <b>desmarque</b> "Ativar suporte bidirecional".') + '</li>' +
+'</ol></div>'
+);
+</SCRIPT>
+<!--Contents END-->
+</TD>
+<TD CLASS=BGLine><IMG SRC="IMAGES/blank.gif" WIDTH=1 HEIGHT=315></TD>
+</TR>
+<TR><TD ROWSPAN=2 COLSPAN=2 CLASS=FrameDleft8x10></TD>
+<TD COLSPAN=3 WIDTH=540 HEIGHT=8 bgcolor="#E2E2E2"></TD>
+<TD ROWSPAN=2 COLSPAN=2 CLASS=FrameDright10x10></TD>
+</TR>
+<TR><TD COLSPAN=3 CLASS=BGLine><IMG SRC="IMAGES/blank.gif" WIDTH=540 HEIGHT=2></TD></TR>
+</TABLE>
+</BODY>
+</CENTER>
+</HTML>

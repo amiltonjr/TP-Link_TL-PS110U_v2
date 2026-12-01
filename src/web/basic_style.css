@@ -1,0 +1,92 @@
+*, *::before, *::after { box-sizing: border-box; }
+body {
+  font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #e2e8f0;
+  background: #0b1120;
+  margin: 0;
+  padding: 18px 12px 36px;
+}
+center { display: block; width: 100%; }
+table { border-collapse: collapse; }
+td, th {
+  font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #e2e8f0;
+}
+a { color: #38bdf8; text-decoration: none; }
+a:hover { text-decoration: underline; }
+select, input[type="text"], input[type="password"], input[type="file"] {
+  font-family: inherit;
+  font-size: 13px;
+  color: #f8fafc;
+  background: #090e1a;
+  border: 1px solid #475569;
+  border-radius: 6px;
+  padding: 6px 10px;
+  transition: border-color .15s, box-shadow .15s;
+}
+select:focus, input[type="text"]:focus, input[type="password"]:focus {
+  outline: none;
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 3px rgba(56,189,248,.18);
+}
+input[type="button"], input[type="submit"], button {
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: #ffffff;
+  background: #0284c7;
+  border: 1px solid #38bdf8;
+  border-radius: 6px;
+  padding: 7px 16px;
+  cursor: pointer;
+  transition: background .15s;
+}
+input[type="button"]:hover, input[type="submit"]:hover, button:hover { background: #0369a1; }
+input#more {
+  background: #1e293b;
+  color: #cbd5e1;
+  border: 1px solid #475569;
+  padding: 4px 10px;
+  font-size: 12px;
+  border-radius: 5px;
+}
+input#more:hover { background: #334155; color: #ffffff; }
+input[type="radio"], input[type="checkbox"] { accent-color: #38bdf8; cursor: pointer; }
+h1, h2, h3 { color: #f8fafc; font-weight: 700; margin: 8px 0; }
+font[color="#FF3300"], font[color="#DC2626"], font[color="RED"] { color: #f87171 !important; }
+.BGLink {
+  background: #0284c7 !important;
+  border: 1px solid #38bdf8;
+  border-radius: 6px;
+}
+.BGLine { background: transparent !important; width: 0 !important; }
+.mu2color, .MU2color {
+  background: #0f172a !important;
+  height: auto !important;
+  padding: 7px 10px !important;
+  border: 1px solid #334155 !important;
+  border-bottom: 2px solid #0284c7 !important;
+  border-radius: 8px 8px 0 0;
+}
+.BuBlack93x18 {
+  background: #1e293b !important;
+  height: auto !important;
+  border: 1px solid #475569 !important;
+  border-bottom: 1px solid #334155 !important;
+  border-radius: 7px 7px 0 0;
+  padding: 7px 14px;
+}
+.BuBlack93x18:hover { background: #273549 !important; border-color: #64748b !important; }
+.Bugray93x18, .BuGray93x18 {
+  background: #0284c7 !important;
+  height: auto !important;
+  border: 1px solid #38bdf8 !important;
+  border-bottom: 2px solid #0284c7 !important;
+  box-shadow: inset 0 2px 0 #7dd3fc;
+  border-radius: 7px 7px 0 0;
+  padding: 7px 14px;
+}
