@@ -47,7 +47,7 @@ Because the TL-PS110U v2 runs a closed-source `STR8132` binary inside `1 MB` Fla
 │   ├── http_fix_proxy.py                         # Local proxy to rescue units stuck on buggy 0017
 │   └── Configure-Win11-PrintServer.ps1           # Standalone Windows 11 workshop setup script
 └── docs/
-    └── TECHNICAL_ANALYSIS.md                     # Reverse engineering & binary format notes
+    └── TECHNICAL_ANALYSIS.md                     # Binary format & compatibility notes
 ```
 
 ## Flashing instructions

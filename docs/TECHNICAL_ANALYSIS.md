@@ -1,4 +1,4 @@
-# Technical Analysis & Reverse Engineering Notes
+# Technical Architecture & Firmware Format Notes
 
 This document summarizes the binary layout, HTTP server bug analysis, and firmware verification checks used to safely customize the **TP-Link TL-PS110U v2** (`ZOT-PS-47`, Star Semiconductor `STR8132` ARM922T, ThreadX RTOS).
 
@@ -24,10 +24,10 @@ Verified checksum values:
 
 Live socket captures from a unit running `0017` (`Server: ZOT-PS-47/9.8.0017`) revealed that every `.HTM`, `.js`, and `.css` response reported a `Content-Length` header approximately `4096` bytes larger than the actual body sent before closing the TCP socket (e.g., `status.js` sent `3051` bytes while declaring `Content-Length: 7147`; `top.js` sent `935` bytes while declaring `Content-Length: 5031`).
 
-Disassembling the decompressed ARM ELF images (`e_entry = 0x8060`, load address `0x8000`) pinpointed the embedded web HTTP header builder:
+Comparing the decompressed firmware images (`e_entry = 0x8060`, load address `0x8000`) shows the fix in the embedded web HTTP header builder:
 
-- **`0017` (`0x1deb8`, branch at `0x1e244`)**: For MIME indices outside `1..3`, execution branches to `0x1e244`, where instruction `0x1e25c` executes `add r3, r3, #0x1000` (`+4096`) before formatting `Content-Length: %lu\n`.
-- **`0028` (`0x1ec24`, branch at `0x1ef68`)**: TP-Link removed the `0x1e244` block. For `.htm` and `.js` responses (`index` outside `1..3`), `0x1ef70` branches directly to `0x1ef90`, omitting `Content-Length` and relying on `Connection: close`. For `.gif`, `.jpg`, and `.css`, it sends the exact file length without `+0x1000`.
+- **`0017` (`0x1deb8`, branch at `0x1e244`)**: For MIME indices outside `1..3`, the response routine adds `0x1000` (`+4096` bytes) before formatting `Content-Length: %lu\n`.
+- **`0028` (`0x1ec24`, branch at `0x1ef68`)**: TP-Link removed the extra `+4096` offset. For `.htm` and `.js` responses (`index` outside `1..3`), it omits `Content-Length` and relies on `Connection: close`. For `.gif`, `.jpg`, and `.css`, it outputs the exact file length without `+0x1000`.
 - **`status.js` browser detection**: `0028` also added explicit `Chrome` and `Maxthon` user-agent checks in `adjuestlanguage()`.
 
 ## 3. Embedded WebFS Binary Structure (`0x7D258..0x0B7169`)
